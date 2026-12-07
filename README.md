@@ -23,44 +23,6 @@ scripts/      healthcheck.sh (codes Nagios), load.sh (génère du trafic)
 docs/img/     captures d'écran du README
 ```
 
-## Lancer avec Docker (recommandé)
-```bash
-cp .env.example .env          # puis modifier le mot de passe
-docker compose up -d --build
-```
-Ouvrir http://localhost:8080. Vérifier : `curl localhost:8080/api/version`.
-
-> Le fichier `.env` contient les mots de passe : il n'est jamais versionné (seul `.env.example` l'est).
-
-## Deux versions en même temps (préparation Blue-Green)
-```bash
-WEB_PORT=8081 APP_VERSION=1.0 docker compose -p kanban-v1 up -d --build
-WEB_PORT=8082 APP_VERSION=2.0 docker compose -p kanban-v2 up -d --build
-```
-Le bandeau est **bleu pour la v1** et **vert pour la v2** : on voit la bascule en direct.
-
-La v1 est construite depuis le tag Git `v1.0.0`, dans un dossier séparé :
-```bash
-git worktree add ~/projects/kanban-v1 v1.0.0
-cp .env ~/projects/kanban-v1/.env
-cd ~/projects/kanban-v1
-WEB_PORT=8081 APP_VERSION=1.0 docker compose -p kanban-v1 up -d --build
-```
-
-## Lancer sans Docker (développement)
-```bash
-docker run -d --name mysql-dev -p 3306:3306 -e MYSQL_ROOT_PASSWORD=root -e MYSQL_DATABASE=kanban mysql:8
-cd backend && mvn spring-boot:run          # API sur :8080
-cd frontend && npm install && npm run dev  # interface sur :5173
-```
-Tests du backend : `cd backend && mvn test` (base H2 en mémoire, MySQL non requis).
-
-Sans Java installé, les tests tournent dans un conteneur jetable :
-```bash
-docker run --rm -v "$PWD/backend":/app -v "$HOME/.m2":/root/.m2 -w /app \
-  maven:3.9-eclipse-temurin-17 mvn -B test
-```
-
 ## API
 | Méthode | URL | Rôle |
 |---|---|---|
@@ -99,38 +61,172 @@ docker run --rm -v "$PWD/backend":/app -v "$HOME/.m2":/root/.m2 -w /app \
 6. Retour arrière (rollback) vers v1.
 7. Nagios supervise et signale toute anomalie pendant toute l'opération.
 
-## Workflow Git
+---
+
+# Réalisation pas à pas
+
+## Étape 0 : environnement
+
+Le projet vit dans le système de fichiers Ubuntu (`~/projects/kanban`), jamais dans `/mnt/c` (lenteur, permissions, erreurs `^M`). Docker Desktop fournit le moteur, avec l'intégration WSL activée.
+
+**WSL 2 :** la colonne VERSION doit afficher `2` (PowerShell).
+```powershell
+wsl -l -v
+```
+![WSL version](docs/img/01-wsl-version.png)
+
+**Docker Desktop dans Ubuntu :**
+```bash
+docker version
+docker run --rm hello-world
+```
+![Docker hello-world](docs/img/02-docker-hello.png)
+
+## Étape 1 : dépôt GitHub et clé SSH
+
+Configuration de Git (une seule fois) :
+```bash
+git config --global user.name "Mohamed El Amine Houmada"
+git config --global user.email "aminehoumada2bac@gmail.com"
+git config --global init.defaultBranch main
+git config --global core.autocrlf input
+```
+
+Clé SSH (la clé publique `id_ed25519.pub` est ajoutée sur GitHub, la clé privée reste sur le PC) :
+```bash
+ssh-keygen -t ed25519 -C "aminehoumada2bac@gmail.com"
+cat ~/.ssh/id_ed25519.pub
+ssh -T git@github.com
+```
+![Connexion SSH à GitHub](docs/img/03-ssh-github.png)
+
+Création du dépôt `kanban-devops` (vide, sans README) puis premier push :
+```bash
+git init
+git add .
+git commit -m "chore: import initial du projet Kanban"
+git branch -M main
+git remote add origin git@github.com:MohamedElAmineHoumada/kanban-devops.git
+git push -u origin main
+```
+Le fichier `.env` contient les mots de passe : il n'est jamais versionné (seul `.env.example` l'est).
+
+![Dépôt GitHub](docs/img/04-github-repo.png)
+
+## Étape 2 : workflow Git et tags
 
 Une branche par tâche, puis Pull Request vers `main`. Préfixes de commit : `feat:`, `fix:`, `ci:`, `docs:`, `chore:`.
-
 ```bash
 git checkout main && git pull
 git checkout -b feature/ma-tache
-git add . && git commit -m "feat: ..."
+git add <fichiers> && git commit -m "feat: ..."
 git push -u origin feature/ma-tache
 ```
 
-Versions : `v1.0.0` (blue, sans recherche) et `v2.0.0` (green, avec recherche de cartes).
-
-## Captures d'écran
-
-### Étapes 0 à 2 : environnement et Git
-![WSL version](docs/img/01-wsl-version.png)
-![Docker hello-world](docs/img/02-docker-hello.png)
-![Connexion SSH à GitHub](docs/img/03-ssh-github.png)
-![Dépôt GitHub](docs/img/04-github-repo.png)
+La version 1 est marquée par un tag sur le commit initial :
+```bash
+git tag -a v1.0.0 -m "Version 1 (blue)"
+git push origin v1.0.0
+git log --oneline --decorate --graph --all
+git tag
+```
 ![Historique Git et tags](docs/img/05-git-log-tags.png)
 
-### Étape 3 : version 1 (bleue)
+## Étape 3 : Docker, version 1 (bleue)
+
+Le code de la v1 est extrait du tag dans un dossier séparé, puis lancé avec Docker Compose :
+```bash
+git worktree add ~/projects/kanban-v1 v1.0.0
+cp .env ~/projects/kanban-v1/.env
+cd ~/projects/kanban-v1
+WEB_PORT=8081 APP_VERSION=1.0 docker compose -p kanban-v1 up -d --build
+docker compose -p kanban-v1 ps
+```
+Les trois services (`db`, `api`, `web`) doivent être `healthy` / `running`.
+
 ![docker compose ps](docs/img/06-v1-compose-ps.png)
+
+**Application :** http://localhost:8081 affiche un bandeau **bleu**, la version 1.0 et pas de champ de recherche.
+
 ![Application v1](docs/img/07-v1-app.png)
+
+**API et supervision :**
+```bash
+curl localhost:8081/api/version
+./scripts/healthcheck.sh http://localhost:8081/api/version
+```
 ![API version et healthcheck](docs/img/08-v1-api-version.png)
+
+**Tests du backend** (conteneur Maven jetable, identique à ce que Jenkins exécutera) :
+```bash
+docker run --rm -v "$PWD/backend":/app -v "$HOME/.m2":/root/.m2 -w /app \
+  maven:3.9-eclipse-temurin-17 mvn -B test
+```
 ![Tests Maven](docs/img/09-v1-tests.png)
+
+**Persistance :** les cartes survivent à un arrêt et un redémarrage (sans `-v`, qui supprimerait le volume).
+```bash
+docker compose -p kanban-v1 down
+docker compose -p kanban-v1 up -d
+```
 ![Persistance des données](docs/img/10-v1-persistence.png)
 
-### Étape 4 : version 2 (verte)
+## Étape 4 : version 2 (verte) et côte à côte
+
+La v2 ajoute une recherche de cartes (branche `feature/search-cards`, Pull Request, tag `v2.0.0`).
+
+**Pull Request fusionnée :**
+```bash
+git checkout main && git pull
+git tag -a v2.0.0 -m "Version 2 (green) : recherche de cartes"
+git push origin v2.0.0
+```
 ![Pull Request fusionnée](docs/img/11-v2-pull-request.png)
+
+**Deux versions en même temps** (préparation du Blue-Green) :
+```bash
+WEB_PORT=8081 APP_VERSION=1.0 docker compose -p kanban-v1 up -d --build   # depuis ~/projects/kanban-v1
+WEB_PORT=8082 APP_VERSION=2.0 docker compose -p kanban-v2 up -d --build   # depuis ~/projects/kanban
+```
+
+| URL | Version | Bandeau | Recherche |
+|---|---|---|---|
+| http://localhost:8081 | 1.0 | Bleu | Non |
+| http://localhost:8082 | 2.0 | Vert | Oui |
+
 ![v1 et v2 côte à côte](docs/img/12-v1-v2-cote-a-cote.png)
 
-### Étapes 5 à 8 : à compléter
-Jenkins, Kubernetes, Blue-Green et Nagios seront documentés au fil du projet.
+## Étape 5 : Jenkins (CI/CD)
+
+*À compléter : installation de Jenkins, Jenkinsfile (build, tests, déploiement), captures du pipeline.*
+
+## Étape 6 : Kubernetes
+
+*À compléter : manifestes `k8s/`, déploiements v1 et v2, base MySQL avec volume persistant, captures.*
+
+## Étape 7 : Blue-Green
+
+*À compléter : bascule du Service, requêtes continues avec `scripts/load.sh`, rollback, captures.*
+
+## Étape 8 : Nagios
+
+*À compléter : supervision de la disponibilité, alertes, captures.*
+
+---
+
+# Annexes
+
+## Lancer le projet en local
+```bash
+cp .env.example .env          # puis modifier le mot de passe
+docker compose up -d --build
+```
+Ouvrir http://localhost:8080. Vérifier : `curl localhost:8080/api/version`.
+
+## Lancer sans Docker (développement)
+```bash
+docker run -d --name mysql-dev -p 3306:3306 -e MYSQL_ROOT_PASSWORD=root -e MYSQL_DATABASE=kanban mysql:8
+cd backend && mvn spring-boot:run          # API sur :8080
+cd frontend && npm install && npm run dev  # interface sur :5173
+```
+Tests du backend : `cd backend && mvn test` (base H2 en mémoire, MySQL non requis).
