@@ -9,3 +9,12 @@ services:
       - ../scripts:/opt/kanban-scripts:ro
     extra_hosts:
       - "host.docker.internal:host-gateway"
+    networks: [default, kanban-v1, kanban-v2]
+
+networks:
+  kanban-v1:
+    external: true
+    name: kanban-v1_default
+  kanban-v2:
+    external: true
+    name: kanban-v2_default
