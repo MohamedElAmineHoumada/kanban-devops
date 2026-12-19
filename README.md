@@ -244,7 +244,9 @@ Validation de la configuration :
 docker exec nagios /opt/nagios/bin/nagios -v /opt/nagios/etc/nagios.cfg
 ```
 
-![Tous les services en vert](docs/img/17-nagios-ok.png)
+![Les 6 services Kanban en vert](docs/img/17-nagios-ok.png)
+
+*Le service « HTTP » de l'hôte `localhost` est un check par défaut de l'image Nagios (sa propre page protégée répond 401) : il est sans rapport avec Kanban.*
 
 ### Simuler une panne
 
