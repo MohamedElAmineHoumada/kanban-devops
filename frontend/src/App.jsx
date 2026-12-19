@@ -29,6 +29,7 @@ export default function App() {
   const [error, setError] = useState('');
   const [dragId, setDragId] = useState(null);
   const [overCol, setOverCol] = useState(null);
+  const [query, setQuery] = useState('');
 
   // Interroge /api/version toutes les 2 s : la couleur du bandeau change quand la version bascule.
   useEffect(() => {
@@ -105,6 +106,7 @@ export default function App() {
           </select>
           <Inline placeholder="Nouveau tableau" label="Créer" onAdd={(n) => guard(async () => { const b = await api.createBoard(n); await refresh(b.id); })} />
           {board && <button className="ghost" onClick={() => guard(async () => { await api.deleteBoard(board.id); await refresh(null); })}>Supprimer ce tableau</button>}
+          <input className="search" type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Rechercher une carte" aria-label="Rechercher une carte" />
           <span className="spacer" />
           <a className="btn" href="/api/export?format=csv">Exporter en CSV</a>
           <a className="btn" href="/api/export?format=json">Exporter en JSON</a>
@@ -133,7 +135,7 @@ export default function App() {
                   {col.cards.map((card, i) => (
                     <article
                       key={card.id}
-                      className={'card' + (dragId === card.id ? ' dragging' : '')}
+                      className={'card' + (dragId === card.id ? ' dragging' : '') + (query && !card.title.toLowerCase().includes(query.toLowerCase()) ? ' dim' : '')}
                       draggable
                       onDragStart={() => setDragId(card.id)}
                       onDragEnd={() => { setDragId(null); setOverCol(null); }}
