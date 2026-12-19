@@ -1,0 +1,11 @@
+services:
+  nagios:
+    image: jasonrivers/nagios:latest
+    container_name: nagios
+    ports:
+      - "8888:80"
+    volumes:
+      - ./conf.d:/opt/nagios/etc/conf.d:ro
+      - ../scripts:/opt/kanban-scripts:ro
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
