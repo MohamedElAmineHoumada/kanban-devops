@@ -210,7 +210,67 @@ WEB_PORT=8082 APP_VERSION=2.0 docker compose -p kanban-v2 up -d --build   # depu
 
 ## Étape 8 : Nagios
 
-*À compléter : supervision de la disponibilité, alertes, captures.*
+**Objectif :** surveiller en continu la disponibilité de v1, de v2, de leurs API et de leurs bases MySQL, et afficher une alerte visible dès qu'un élément tombe.
+
+**Principe :** Nagios lance un programme à intervalle régulier et lit son code de sortie (0 = OK, 1 = WARNING, 2 = CRITICAL, 3 = UNKNOWN). `scripts/healthcheck.sh` renvoie 0 ou 2 et sert de commande `check_kanban`.
+
+### Lancer Nagios
+
+```bash
+cd monitoring
+docker compose -p nagios up -d
+```
+
+Interface : http://localhost:8888/nagios (les identifiants par défaut de l'image sont à changer et ne sont jamais écrits dans Git).
+
+### Ce qui est surveillé
+
+| Hôte | Service | Vérification |
+| --- | --- | --- |
+| kanban-v1 | Version v1 | `healthcheck.sh` sur `:8081/api/version` |
+| kanban-v2 | Version v2 | `healthcheck.sh` sur `:8082/api/version` |
+| kanban-v1 | API health v1 | `check_http` sur `/actuator/health` (réseau `kanban-v1_default`) |
+| kanban-v2 | API health v2 | `check_http` sur `/actuator/health` (réseau `kanban-v2_default`) |
+| kanban-db | MySQL v1 | `check_tcp` sur le port 3306 |
+| kanban-db | MySQL v2 | `check_tcp` sur le port 3306 |
+
+Nagios rejoint les réseaux Compose de v1 et v2, car nginx ne publie que `/api/` : `/actuator/health` et MySQL ne sont joignables que de l'intérieur de ces réseaux.
+
+Les vérifications ont lieu chaque minute et un état CRITICAL est confirmé après 2 échecs. Un contact et un groupe `groupe6` (adresse fictive) reçoivent les notifications.
+
+Validation de la configuration :
+
+```bash
+docker exec nagios /opt/nagios/bin/nagios -v /opt/nagios/etc/nagios.cfg
+```
+
+![Tous les services en vert](docs/img/17-nagios-ok.png)
+
+### Simuler une panne
+
+```bash
+./scripts/panne.sh v2     # arrête l'API v2, puis la relance sur Entrée
+```
+
+Nagios passe en CRITICAL sur `Version v2` et `API health v2`.
+
+![v2 en rouge après l'arrêt de l'API](docs/img/18-nagios-critical.png)
+
+Après le redémarrage de l'API, tout revient au vert.
+
+![Retour à OK](docs/img/19-nagios-retour-ok.png)
+
+### Mesurer l'absence d'erreurs
+
+`scripts/load.sh` envoie des requêtes en continu sur `/api/version` et affiche un bilan à l'arrêt (`Ctrl+C`) :
+
+```bash
+./scripts/load.sh http://localhost:8081
+```
+
+![Bilan de load.sh : 0 erreur](docs/img/20-load-bilan.png)
+
+*À compléter après la fusion de `k8s/` : supervision de Kubernetes sur `:30080`.*
 
 ---
 
