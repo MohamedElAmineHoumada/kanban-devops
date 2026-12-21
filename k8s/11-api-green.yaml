@@ -41,6 +41,22 @@ spec:
           envFrom:
             - configMapRef:
                 name: api-config
+          readinessProbe:
+            httpGet:
+              path: /actuator/health
+              port: 8080
+            initialDelaySeconds: 20
+            periodSeconds: 5
+            timeoutSeconds: 3
+          # Liveness volontairement indépendante de la base : une panne MySQL
+          # ne doit pas faire redémarrer l'API (c'est la readiness qui la retire du Service).
+          livenessProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: 8080
+            initialDelaySeconds: 60
+            periodSeconds: 10
+            timeoutSeconds: 3
 ---
 apiVersion: v1
 kind: Service
