@@ -1,0 +1,12 @@
+# Variables non sensibles de l'API.
+# Reprises de docker-compose.yml (service api), avec l'hôte db remplacé par mysql.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: api-config
+  namespace: kanban
+  labels:
+    app: kanban
+data:
+  SPRING_DATASOURCE_URL: "jdbc:mysql://mysql:3306/kanban?allowPublicKeyRetrieval=true&useSSL=false"
+  SPRING_DATASOURCE_USERNAME: "root"
