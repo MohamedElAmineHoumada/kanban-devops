@@ -1,0 +1,65 @@
+# Base MySQL unique, partagée par v1 (blue) et v2 (green).
+# Le mot de passe vient du Secret mysql-secret, créé en ligne de commande.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mysql
+  namespace: kanban
+  labels:
+    app: kanban
+    tier: db
+spec:
+  replicas: 1
+  strategy:
+    # Un seul pod à la fois peut monter le PVC ReadWriteOnce : on arrête l'ancien avant de créer le nouveau.
+    type: Recreate
+  selector:
+    matchLabels:
+      app: kanban
+      tier: db
+  template:
+    metadata:
+      labels:
+        app: kanban
+        tier: db
+    spec:
+      containers:
+        - name: mysql
+          image: mysql:8
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: mysql
+              containerPort: 3306
+          env:
+            - name: MYSQL_ROOT_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: mysql-secret
+                  key: MYSQL_ROOT_PASSWORD
+            - name: MYSQL_DATABASE
+              value: kanban
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/mysql
+          readinessProbe:
+            exec:
+              command:
+                - sh
+                - -c
+                - mysqladmin ping -h 127.0.0.1 -uroot -p"$MYSQL_ROOT_PASSWORD"
+            initialDelaySeconds: 15
+            periodSeconds: 5
+            timeoutSeconds: 3
+          livenessProbe:
+            exec:
+              command:
+                - sh
+                - -c
+                - mysqladmin ping -h 127.0.0.1 -uroot -p"$MYSQL_ROOT_PASSWORD"
+            initialDelaySeconds: 30
+            periodSeconds: 10
+            timeoutSeconds: 3
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: mysql-data
