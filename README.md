@@ -10,8 +10,9 @@ Application web Kanban : tableaux, colonnes, cartes déplaçables (glisser-dépo
 
 | Nom | Rôle |
 |---|---|
-| Mohamed El Amine Houmada | Membre du Groupe 6 |
-| (à compléter) | |
+| Mohamed El Amine Houmada | Jenkins, pipeline CI/CD et Blue-Green |
+| Reda QALQOL | Kubernetes : déploiements v1/v2, MySQL persistant, Service de bascule |
+| Zaid RABAH | Nagios : supervision et alertes |
 
 ## Structure
 ```
@@ -48,7 +49,7 @@ docs/img/     captures d'écran du README
 | 3 | Docker : v1 avec Docker Compose, tests Maven | En cours |
 | 4 | v2 (recherche de cartes) et v1 + v2 côte à côte | À faire |
 | 5 | Jenkins : pipeline build, tests, déploiement | À faire |
-| 6 | Kubernetes : v1 et v2 simultanées, base partagée | À faire |
+| 6 | Kubernetes : v1 et v2 simultanées, base partagée | Fait |
 | 7 | Blue-Green : bascule, requêtes continues, rollback | À faire |
 | 8 | Nagios : supervision et alertes | À faire |
 
@@ -202,7 +203,105 @@ WEB_PORT=8082 APP_VERSION=2.0 docker compose -p kanban-v2 up -d --build   # depu
 
 ## Étape 6 : Kubernetes
 
-*À compléter : manifestes `k8s/`, déploiements v1 et v2, base MySQL avec volume persistant, captures.*
+**Objectif :** faire tourner la v1 (blue) et la v2 (green) en même temps dans Kubernetes, avec une seule base MySQL sur un volume persistant. Seul le Service `kanban-web` décide quelle couleur reçoit le trafic.
+
+### Cluster et images
+
+Docker Desktop → Settings → Kubernetes → **Enable Kubernetes** (mode **kubeadm** : le cluster voit directement les images construites avec `docker build`).
+
+```bash
+kubectl config use-context docker-desktop
+kubectl get nodes        # docker-desktop   Ready   control-plane
+```
+
+Les manifestes utilisent des noms d'images stables, construits depuis les tags `v1.0.0` et `v2.0.0` (worktrees `~/projects/kanban-v1` et `~/projects/kanban-v2`, cf. étape 3) :
+
+```bash
+docker build -t kanban-api:1.0 ~/projects/kanban-v1/backend
+docker build -t kanban-web:1.0 ~/projects/kanban-v1/frontend
+docker build -t kanban-api:2.0 ~/projects/kanban-v2/backend
+docker build -t kanban-web:2.0 ~/projects/kanban-v2/frontend
+```
+
+### Secret MySQL (jamais dans Git)
+
+`k8s/examples/mysql-secret.example.yaml` n'est qu'un modèle : `kubectl apply -f k8s/` ne lit pas les sous-dossiers, et `.gitignore` ignore `k8s/*secret*.yaml`. Chaque membre crée le vrai Secret avec le mot de passe de son `.env` :
+
+```bash
+kubectl apply -f k8s/00-namespace.yaml
+source .env
+kubectl -n kanban create secret generic mysql-secret \
+  --from-literal=MYSQL_ROOT_PASSWORD="$DB_ROOT_PASSWORD"
+```
+
+### Les manifestes (`kubectl apply -f k8s/`)
+
+Les fichiers sont numérotés pour être appliqués dans l'ordre :
+
+| Fichier | Contenu |
+|---|---|
+| `00-namespace.yaml` | Namespace `kanban` |
+| `02-api-configmap.yaml` | `api-config` : URL JDBC vers `mysql:3306`, utilisateur |
+| `03-mysql-pvc.yaml` | PVC `mysql-data` (1 Gi, `ReadWriteOnce`) |
+| `04-mysql-deployment.yaml` | MySQL 8, stratégie `Recreate`, volume `/var/lib/mysql`, mot de passe par `secretKeyRef` |
+| `05-mysql-service.yaml` | Service `mysql` (3306) |
+| `10-api-blue.yaml` | Deployment `api-blue` (2 pods, `kanban-api:1.0`, `APP_VERSION=1.0`) + Service `kanban-api-blue` |
+| `11-api-green.yaml` | Deployment `api-green` (2 pods, `kanban-api:2.0`, `APP_VERSION=2.0`) + Service `kanban-api-green` |
+| `20-web-blue.yaml` | Deployment `web-blue` (`kanban-web:1.0`) + ConfigMap nginx qui relaie `/api/` vers `kanban-api-blue` |
+| `21-web-green.yaml` | Deployment `web-green` (`kanban-web:2.0`) + ConfigMap nginx qui relaie `/api/` vers `kanban-api-green` |
+| `30-web-service.yaml` | Service `kanban-web`, NodePort **30080**, sélecteur `app=kanban, tier=web, version=blue` |
+
+Tous les objets portent `app: kanban` ; le label `tier` sépare les pods `web`, `api` et `db`, et `version` porte la couleur `blue` ou `green`. Sans `tier`, le Service `kanban-web` sélectionnerait aussi les pods de l'API.
+
+```bash
+kubectl apply -f k8s/
+kubectl -n kanban get pods,svc,pvc
+```
+
+![Pods, services et PVC après le déploiement](docs/img/13-k8s-pods.png)
+
+### La bascule Blue-Green
+
+Le Service `kanban-web` ne connaît pas les pods par leur nom : il sélectionne leurs **labels**. Changer `version: blue` en `version: green` dans son sélecteur déplace tout le trafic d'un coup, sans arrêter l'ancienne couleur.
+
+```bash
+curl localhost:30080/api/version
+# {"version":"1.0","host":"api-blue-..."} — bandeau bleu, pas de recherche
+```
+
+![Version 1 (blue) servie sur le port 30080](docs/img/14-k8s-blue.png)
+
+```bash
+kubectl -n kanban patch service kanban-web -p '{"spec":{"selector":{"version":"green"}}}'
+curl localhost:30080/api/version
+# {"version":"2.0","host":"api-green-..."} — bandeau vert, recherche de cartes
+```
+
+![Version 2 (green) après la bascule du Service](docs/img/15-k8s-green.png)
+
+Retour à la version 1 :
+
+```bash
+kubectl -n kanban patch service kanban-web -p '{"spec":{"selector":{"version":"blue"}}}'
+```
+
+### Sondes readiness et liveness
+
+- **Readiness** (`/actuator/health`, port 8080) : le pod ne reçoit du trafic que lorsque Spring Boot et la base sont prêts. C'est elle qui rend la bascule sûre.
+- **Liveness** (`/actuator/health/liveness`) : volontairement indépendante de MySQL — une panne de la base retire les API du Service (readiness) sans les faire redémarrer.
+- **Web** : sondes HTTP sur `/` (port 80).
+
+### Persistance des données
+
+La base est stockée sur le PVC `mysql-data`. Vérification : une carte créée reste présente après suppression du pod MySQL.
+
+```bash
+kubectl -n kanban delete pod -l tier=db    # le Deployment recrée le pod, les données restent
+kubectl -n kanban get pods -l tier=db      # nouveau pod, âge récent
+curl localhost:30080/api/boards            # le tableau et ses cartes sont toujours là
+```
+
+![Persistance du tableau après redémarrage du pod MySQL](docs/img/16-k8s-persistence.png)
 
 ## Étape 7 : Blue-Green
 
