@@ -1,0 +1,17 @@
+# Adresse stable de la base : les API blue et green s'y connectent via mysql:3306.
+apiVersion: v1
+kind: Service
+metadata:
+  name: mysql
+  namespace: kanban
+  labels:
+    app: kanban
+    tier: db
+spec:
+  selector:
+    app: kanban
+    tier: db
+  ports:
+    - name: mysql
+      port: 3306
+      targetPort: 3306
