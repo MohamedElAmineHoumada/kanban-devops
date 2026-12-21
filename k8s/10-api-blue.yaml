@@ -1,0 +1,62 @@
+# API v1 (bleue) : 2 pods, image kanban-api:1.0.
+# Le Service kanban-api-blue est l'adresse que nginx (web-blue) appelle sur /api/.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: api-blue
+  namespace: kanban
+  labels:
+    app: kanban
+    tier: api
+    version: blue
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: kanban
+      tier: api
+      version: blue
+  template:
+    metadata:
+      labels:
+        app: kanban
+        tier: api
+        version: blue
+    spec:
+      containers:
+        - name: api
+          image: kanban-api:1.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8080
+          env:
+            - name: APP_VERSION
+              value: "1.0"
+            - name: SPRING_DATASOURCE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: mysql-secret
+                  key: MYSQL_ROOT_PASSWORD
+          envFrom:
+            - configMapRef:
+                name: api-config
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: kanban-api-blue
+  namespace: kanban
+  labels:
+    app: kanban
+    tier: api
+    version: blue
+spec:
+  selector:
+    app: kanban
+    tier: api
+    version: blue
+  ports:
+    - name: http
+      port: 8080
+      targetPort: 8080
