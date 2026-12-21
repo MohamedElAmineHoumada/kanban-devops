@@ -1,0 +1,62 @@
+# API v2 (verte) : 2 pods, image kanban-api:2.0.
+# Tourne à côté de la bleue ; seule la couleur active reçoit le trafic via kanban-web.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: api-green
+  namespace: kanban
+  labels:
+    app: kanban
+    tier: api
+    version: green
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: kanban
+      tier: api
+      version: green
+  template:
+    metadata:
+      labels:
+        app: kanban
+        tier: api
+        version: green
+    spec:
+      containers:
+        - name: api
+          image: kanban-api:2.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8080
+          env:
+            - name: APP_VERSION
+              value: "2.0"
+            - name: SPRING_DATASOURCE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: mysql-secret
+                  key: MYSQL_ROOT_PASSWORD
+          envFrom:
+            - configMapRef:
+                name: api-config
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: kanban-api-green
+  namespace: kanban
+  labels:
+    app: kanban
+    tier: api
+    version: green
+spec:
+  selector:
+    app: kanban
+    tier: api
+    version: green
+  ports:
+    - name: http
+      port: 8080
+      targetPort: 8080
