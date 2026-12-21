@@ -1,0 +1,16 @@
+# Disque de la base : les données survivent à la mort du pod MySQL.
+# La StorageClass par défaut du cluster (hostpath sur Docker Desktop) fournit le volume.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: mysql-data
+  namespace: kanban
+  labels:
+    app: kanban
+    tier: db
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 1Gi

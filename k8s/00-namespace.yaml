@@ -1,0 +1,7 @@
+# Namespace dédié au Kanban : v1 (blue) et v2 (green) y tournent côte à côte.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: kanban
+  labels:
+    app: kanban

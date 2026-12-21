@@ -1,0 +1,80 @@
+# Frontend v2 (vert) : même principe que web-blue, avec sa propre ConfigMap nginx-green
+# qui relaie /api/ vers l'API verte.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: nginx-green
+  namespace: kanban
+  labels:
+    app: kanban
+    tier: web
+    version: green
+data:
+  default.conf: |
+    server {
+      listen 80;
+
+      location /api/ {
+        proxy_pass http://kanban-api-green:8080;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+      }
+
+      location / {
+        root /usr/share/nginx/html;
+        try_files $uri /index.html;
+      }
+    }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web-green
+  namespace: kanban
+  labels:
+    app: kanban
+    tier: web
+    version: green
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: kanban
+      tier: web
+      version: green
+  template:
+    metadata:
+      labels:
+        app: kanban
+        tier: web
+        version: green
+    spec:
+      containers:
+        - name: web
+          image: kanban-web:2.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 80
+          volumeMounts:
+            - name: nginx-conf
+              mountPath: /etc/nginx/conf.d
+              readOnly: true
+          readinessProbe:
+            httpGet:
+              path: /
+              port: 80
+            initialDelaySeconds: 5
+            periodSeconds: 5
+            timeoutSeconds: 3
+          livenessProbe:
+            httpGet:
+              path: /
+              port: 80
+            initialDelaySeconds: 15
+            periodSeconds: 10
+            timeoutSeconds: 3
+      volumes:
+        - name: nginx-conf
+          configMap:
+            name: nginx-green
